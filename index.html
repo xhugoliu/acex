@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#eeeeee" />
+    <title>acex — a tiny image laboratory</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="wordmark" href="#top" aria-label="acex home">ac<span>e</span>x</a>
+        <p class="eyebrow">A tiny image laboratory <i></i> 01 / 01</p>
+        <a class="source-link" href="assets/acex.svg" download>GET THE SVG <span>↗</span></a>
+      </header>
+
+      <section class="hero" id="top">
+        <div class="intro">
+          <p class="kicker">A STUDY IN ALMOST NOTHING</p>
+          <h1>Five squares.<br />Three colors.<br /><em>One X.</em></h1>
+          <p class="lede">acex is an intentionally simple image built to make file formats show their personality.</p>
+        </div>
+
+        <div class="art-stage" aria-label="The acex image: a grey X made from five squares">
+          <div class="measure top-measure"><span>1024 px</span></div>
+          <div class="measure side-measure"><span>1024 px</span></div>
+          <div class="art-frame">
+            <svg class="acex-mark" viewBox="0 0 1024 1024" role="img" aria-labelledby="mark-title">
+              <title id="mark-title">Five rotated squares forming an X</title>
+              <rect width="1024" height="1024" fill="#eeeeee" />
+              <g transform="rotate(45 512 512)">
+                <rect x="384" y="128" width="256" height="256" fill="#cccccc" />
+                <rect x="128" y="384" width="256" height="256" fill="#cccccc" />
+                <rect x="384" y="384" width="256" height="256" fill="#aaaaaa" />
+                <rect x="640" y="384" width="256" height="256" fill="#cccccc" />
+                <rect x="384" y="640" width="256" height="256" fill="#cccccc" />
+              </g>
+            </svg>
+            <span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>
+          </div>
+          <p class="stage-note">1 : 1 / indexed geometry</p>
+        </div>
+      </section>
+
+      <section class="format-section" aria-labelledby="format-heading">
+        <div class="section-heading">
+          <p class="kicker">THE FORMAT FACE-OFF</p>
+          <h2 id="format-heading">Same picture.<br />Different baggage.</h2>
+        </div>
+        <div class="format-grid" role="tablist" aria-label="Image formats">
+          <button class="format-card selected" role="tab" aria-selected="true" data-format="svg">
+            <span class="card-index">01</span><strong>SVG</strong><span class="card-type">vector / source</span><b>0.4 KB</b><span class="card-arrow">↘</span>
+          </button>
+          <button class="format-card" role="tab" aria-selected="false" data-format="png">
+            <span class="card-index">02</span><strong>PNG</strong><span class="card-type">lossless / indexed</span><b>5.5 KB</b><span class="card-arrow">↘</span>
+          </button>
+          <button class="format-card" role="tab" aria-selected="false" data-format="jpg">
+            <span class="card-index">03</span><strong>JPG</strong><span class="card-type">lossy / 90 quality</span><b>19.3 KB</b><span class="card-arrow">↘</span>
+          </button>
+          <button class="format-card" role="tab" aria-selected="false" data-format="webp">
+            <span class="card-index">04</span><strong>WEBP</strong><span class="card-type">lossy / 90 quality</span><b>4.2 KB</b><span class="card-arrow">↘</span>
+          </button>
+        </div>
+        <div class="readout" aria-live="polite">
+          <p><span id="formatLabel">SVG</span> <i></i> <span id="formatDescription">A list of instructions, not pixels.</span></p>
+          <p class="readout-note" id="formatNote">Edges remain mathematically sharp at every size.</p>
+        </div>
+      </section>
+
+      <section class="anatomy" aria-labelledby="anatomy-heading">
+        <div class="section-heading">
+          <p class="kicker">ANATOMY OF AN X</p>
+          <h2 id="anatomy-heading">A diagram,<br />not a drawing.</h2>
+        </div>
+        <div class="construction">
+          <div class="construction-visual">
+            <div class="grid-lines"></div>
+            <div class="cross-model"><span></span><span></span><span></span><span></span><span class="center"></span></div>
+            <div class="angle">45°</div>
+            <div class="dim dim-x">256 px</div>
+            <div class="dim dim-y">256 px</div>
+          </div>
+          <div class="spec-list">
+            <article><span>01</span><div><h3>Canvas</h3><p>1024 × 1024 px, a perfect square filled with <code>#EEEEEE</code>.</p></div></article>
+            <article><span>02</span><div><h3>Unit</h3><p>Every square is exactly one quarter of the canvas: 256 × 256 px.</p></div></article>
+            <article><span>03</span><div><h3>Cross</h3><p>Four <code>#CCCCCC</code> tiles orbit one <code>#AAAAAA</code> center tile.</p></div></article>
+            <article><span>04</span><div><h3>Rotation</h3><p>Turn the whole cross 45° around the exact center. That is the X.</p></div></article>
+          </div>
+        </div>
+      </section>
+
+      <section class="footer-note">
+        <p>Small enough to understand. Simple enough to compare.</p>
+        <p>ACEX / 2026</p>
+      </section>
+    </main>
+    <script src="script.js"></script>
+  </body>
+</html>
