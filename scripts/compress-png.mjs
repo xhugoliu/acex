@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
 import { constants, deflateSync, inflateSync } from 'node:zlib';
 
 const source = '/Users/xhugoliu/Pictures/xhugoliu.png';
@@ -86,46 +87,6 @@ for (let y = 0; y < height; y += 1) {
 }
 if (usedIndexes.size !== 3) throw new Error('图像必须实际使用三种 ace 颜色。');
 
-function filterRow(row, above, filter) {
-  const encoded = Buffer.alloc(row.length);
-  let score = 0;
-  for (let x = 0; x < row.length; x += 1) {
-    const left = x ? row[x - 1] : 0;
-    const up = above[x];
-    const upperLeft = x ? above[x - 1] : 0;
-    const predictor = filter === 1 ? left : filter === 2 ? up : filter === 3 ? Math.floor((left + up) / 2) : filter === 4 ? paeth(left, up, upperLeft) : 0;
-    const value = (row[x] - predictor) & 0xff;
-    encoded[x] = value;
-    score += value < 128 ? value : 256 - value;
-  }
-  return { filter, encoded, score };
-}
-
-function scanlines(rows, mode) {
-  const bytesPerRow = rows[0].length;
-  const output = Buffer.alloc(height * (bytesPerRow + 1));
-  const histogram = [0, 0, 0, 0, 0];
-  let above = Buffer.alloc(bytesPerRow);
-  for (let y = 0; y < height; y += 1) {
-    const row = rows[y];
-    const options = mode === 'adaptive' ? [0, 1, 2, 3, 4].map(filter => filterRow(row, above, filter)) : [filterRow(row, above, mode)];
-    const best = options.reduce((bestSoFar, option) => option.score < bestSoFar.score ? option : bestSoFar);
-    const start = y * (bytesPerRow + 1);
-    output[start] = best.filter;
-    best.encoded.copy(output, start + 1);
-    histogram[best.filter] += 1;
-    above = row;
-  }
-  return { output, histogram };
-}
-
-const modes = [0, 1, 2, 3, 4, 'adaptive'];
-const strategies = [
-  ['default', constants.Z_DEFAULT_STRATEGY],
-  ['filtered', constants.Z_FILTERED],
-  ['rle', constants.Z_RLE],
-];
-const results = [];
 function packRows(bitDepth, sampleAt) {
   const pixelsPerByte = 8 / bitDepth;
   return Array.from({ length: height }, (_, y) => {
@@ -145,6 +106,19 @@ function permutations(values) {
 function paletteBuffer(order) {
   return Buffer.from(order.flatMap(color => [parseInt(color.slice(0, 2), 16), parseInt(color.slice(2, 4), 16), parseInt(color.slice(4, 6), 16)]));
 }
+// 所有候选均使用 None 滤波（类型 0）：实测中 Sub/Up/Average/Paeth 以及逐行自适应在该图案下都明显更大，
+// 因为索引字节本身分布集中、长游程多，未滤波的字节流对 DEFLATE 最友好。
+function noneStream(rows) {
+  const stride = rows[0].length;
+  const output = Buffer.alloc(height * (stride + 1));
+  for (let y = 0; y < height; y += 1) {
+    const start = y * (stride + 1);
+    output[start] = 0;
+    rows[y].copy(output, start + 1);
+  }
+  return output;
+}
+
 const configurations = [];
 for (const order of permutations(aceColors)) {
   const remap = new Map(order.map((color, index) => [color, index]));
@@ -155,7 +129,7 @@ for (const order of permutations(aceColors)) {
       colorType: 3,
       bitDepth,
       palette: paletteBuffer(order),
-      rows: packRows(bitDepth, sourceIndex => remap.get(sourceIndexToColor[sourceIndex])),
+      stream: noneStream(packRows(bitDepth, sourceIndex => remap.get(sourceIndexToColor[sourceIndex]))),
     });
   }
 }
@@ -166,28 +140,59 @@ configurations.push({
   colorType: 0,
   bitDepth: 4,
   palette: null,
-  rows: packRows(4, sourceIndex => graySamples.get(sourceIndexToColor[sourceIndex])),
+  stream: noneStream(packRows(4, sourceIndex => graySamples.get(sourceIndexToColor[sourceIndex]))),
 });
-for (const configuration of configurations) {
-  for (const mode of modes) {
-    const data = scanlines(configuration.rows, mode);
-    for (const level of [6, 9]) {
-      for (const [strategyName, strategy] of strategies) {
-        const compressed = deflateSync(data.output, { level, strategy, memLevel: 9, windowBits: 15 });
-        results.push({ ...configuration, mode, level, strategyName, compressed, histogram: data.histogram });
-      }
+
+// 定位可用的 zopfli：环境变量 > PATH > ~/.local/bin。zopfli 的 --zlib 输出即 PNG IDAT 所需的 zlib 流。
+function resolveZopfli() {
+  const candidates = [process.env.ZOPFLI, 'zopfli', `${process.env.HOME}/.local/bin/zopfli`];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      execSync(`command -v ${JSON.stringify(candidate).slice(1, -1)}`, { stdio: 'ignore' });
+      return candidate;
+    } catch {
+      try { execSync(`${candidate} -h`, { stdio: 'ignore' }); return candidate; } catch { /* try next */ }
     }
   }
+  return null;
 }
-results.sort((left, right) => left.compressed.length - right.compressed.length);
-const best = results[0];
+const zopfli = resolveZopfli();
+const coarseIterations = Number(process.env.ZOPFLI_COARSE || 15);
+const refineIterations = Number(process.env.ZOPFLI_REFINE || 500);
+const zopfliTemp = new URL('file:///tmp/acex-zopfli-stream.bin');
+function zopfliZlib(stream, iterations) {
+  writeFileSync(zopfliTemp, stream);
+  return execSync(`${zopfli} --zlib -c --i${iterations} ${zopfliTemp.pathname}`, { maxBuffer: 1 << 26 });
+}
+
+// 1) 用 zlib level 9 对所有候选快速排序（zlib 与 zopfli 在本图上的深度/调色板排序一致）。
+for (const configuration of configurations) {
+  configuration.ranking = deflateSync(configuration.stream, { level: 9, memLevel: 9, windowBits: 15 }).length;
+}
+// 2) 若有 zopfli，对排名前若干个候选用低迭代精筛，再对最优者做高迭代定稿；否则回退到 zlib 最优。
+let best;
+if (zopfli) {
+  const shortlist = [...configurations].sort((left, right) => left.ranking - right.ranking).slice(0, 6);
+  for (const configuration of shortlist) {
+    configuration.compressed = zopfliZlib(configuration.stream, coarseIterations);
+  }
+  const coarseBest = shortlist.reduce((bestSoFar, configuration) => configuration.compressed.length < bestSoFar.compressed.length ? configuration : bestSoFar);
+  coarseBest.compressed = zopfliZlib(coarseBest.stream, refineIterations);
+  best = coarseBest;
+} else {
+  for (const configuration of configurations) configuration.compressed = deflateSync(configuration.stream, { level: 9, memLevel: 9, windowBits: 15 });
+  best = configurations.reduce((bestSoFar, configuration) => configuration.compressed.length < bestSoFar.compressed.length ? configuration : bestSoFar);
+}
+
 const outputHeader = Buffer.from(header);
 outputHeader[8] = best.bitDepth;
 outputHeader[9] = best.colorType;
 const output = Buffer.concat([signature, chunk('IHDR', outputHeader), ...(best.palette ? [chunk('PLTE', best.palette)] : []), chunk('IDAT', best.compressed), chunk('IEND', Buffer.alloc(0))]);
 writeFileSync(target, output);
 console.table(['indexed 2-bit', 'indexed 4-bit', 'indexed 8-bit', 'grayscale 4-bit'].map(family => {
-  const candidate = results.find(item => item.family === family);
-  return { family, paletteOrder: candidate.paletteOrder, filter: candidate.mode, level: candidate.level, strategy: candidate.strategyName, idatBytes: candidate.compressed.length };
+  const candidate = configurations.filter(item => item.family === family).sort((left, right) => left.ranking - right.ranking)[0];
+  return { family, paletteOrder: candidate.paletteOrder, bitDepth: candidate.bitDepth, zlibRanking: candidate.ranking };
 }));
-console.log(`Best: ${best.family}, filter=${best.mode}, level=${best.level}, strategy=${best.strategyName}, filters=${best.histogram.join('/')}, three colors and mirror symmetry verified, file=${output.length} B.`);
+const encoder = zopfli ? `zopfli --i${refineIterations}（粗筛 --i${coarseIterations}）` : 'node:zlib level 9（未找到 zopfli，回退）';
+console.log(`Best: ${best.family}, palette=${best.paletteOrder}, filter=None, IDAT=${best.compressed.length} B, encoder=${encoder}, three colors and mirror symmetry verified, file=${output.length} B.`);

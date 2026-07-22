@@ -102,7 +102,7 @@ assets/
 - 验证：生成脚本会断言输入为 1024²、非隔行的 8-bit 索引色 PNG，且调色板只包含并实际使用三种 ace 颜色；逐像素验证横向、纵向镜像对称。
 - 结论：作为后续 PNG 压缩方案的无压缩对照基线；已被下列最小版本替换。
 
-### PNG / zlib 无损压缩
+### PNG / zlib 无损压缩（已替换）
 
 - 最终文件：`assets/acex.png`
 - 文件大小：5,062 B（相较无压缩基线减少 99.52%）
@@ -122,7 +122,32 @@ assets/
   | 索引 8-bit | `#EEE / #AAA / #CCC` | None / level 9 / default | 5,165 B |
   | 灰度 4-bit | 无 | None / level 9 / default | 6,720 B |
 - 验证：压缩脚本在编码前逐像素验证三色调色板实际使用、横向与纵向镜像对称；输出由同一份解码索引像素写入，因此像素、尺寸与调色板不变。`file` 与 `sips` 均确认结果为 1024²、4-bit 索引色、非隔行 PNG。
-- 结论：`None` 仍优于自适应滤波；虽然三色在语义上只需 2-bit，2-bit 打包后的字节模式不利于 DEFLATE，反而更大。4-bit 灰度可移除 `PLTE`，但其样本值模式同样压缩不佳。4-bit 调色板是当前编码器与图案下的最小候选，因此保留该版本。
+- 结论：`None` 仍优于自适应滤波；虽然三色在语义上只需 2-bit，2-bit 打包后的字节模式不利于 DEFLATE，反而更大。4-bit 灰度可移除 `PLTE`，但其样本值模式同样压缩不佳。4-bit 调色板是当前编码器与图案下的最小候选，因此保留该版本。该版本 IDAT 为 4,984 B，已被下列 Zopfli 版本替换。
+
+### PNG / Zopfli 无损压缩
+
+- 最终文件：`assets/acex.png`
+- 文件大小：3,861 B（相较 zlib 版本 5,062 B 减少 23.7%，相较无压缩基线减少 99.63%；IDAT 3,783 B）
+- 输入来源：`/Users/xhugoliu/Pictures/xhugoliu.png` 的解码索引像素与调色板。
+- 编码器与版本：Zopfli（`google/zopfli`，源码 `cc -O3` 编译），`node:zlib` 1.3.1 用于粗筛；运行 `node scripts/compress-png.mjs`。Zopfli 构建方式：`git clone --depth 1 https://github.com/google/zopfli && make zopfli`，置于 `$PATH` 或 `~/.local/bin/`（也可用 `ZOPFLI` 环境变量指定路径）；脚本找不到时自动回退到 `node:zlib` level 9。
+- 压缩算法与参数：
+  - 先用 `node:zlib` level 9 对 2/4/8-bit 索引（各 6 种调色板顺序）与 4-bit 灰度候选快速排序，取前 6；
+  - 对这 6 个候选用 Zopfli `--zlib --i15` 精筛，再对最优者 `--i500` 定稿（`--i1000` 反而为 3,787 B，500 是该输入的峰值迭代）；
+  - 最优为 4-bit 索引、调色板顺序 `#EEE / #CCC / #AAA`、逐行 `None` 滤波；IDAT = 3,783 B。
+- 候选结果（每种编码族的最小 IDAT）：
+
+  | 编码 | 调色板顺序 | 最优参数 | IDAT 大小 |
+  | --- | --- | --- | ---: |
+  | 索引 4-bit | `#EEE / #CCC / #AAA` | None / zopfli `--i500` | 3,783 B |
+  | 索引 8-bit | `#EEE / #CCC / #AAA` | None / zopfli `--i500` | 4,130 B |
+  | 索引 2-bit | `#EEE / #AAA / #CCC` | None / zopfli `--i15` | 4,266 B |
+  | 灰度 4-bit | 无 | None / zopfli `--i100` | 5,265 B |
+- 关键发现：
+  - **zlib 与参考图之间约 22% 的差距来自 DEFLATE 编码器本身**：把参考图那份完全相同的 8-bit / `None` 滤波字节喂给 `node:zlib`（`level × memLevel × windowBits × strategy` 全扫），地板为 5,114 B；同一份字节 Zopfli 压到 4,130 B，与参考图的 4,156 B 基本吻合——说明参考图正是用类似 Zopfli 的最优 DEFLATE 编码器压成。zlib 1.3.1 的贪心匹配 + 次优 Huffman 在这种长游程、高度结构化的数据上系统性吃亏，无论怎么调参都追不上。
+  - `None` 滤波在所有深度下都完胜其余四种滤波器与逐行自适应（次优单滤波器已从 ~5,600 B 起）；索引字节值集中（4-bit 下为 `0x00`–`0x22`）使未滤波流对 DEFLATE 最友好，因此逐行重新滤波反而有害。
+  - 4-bit 优于 8-bit（字节量减半且仍利于 DEFLATE）；2-bit 字节模式不利；灰度 4-bit 字节值（`0xAA`–`0xEE`）分散，去掉 `PLTE` 省下的 21 B 远不抵 IDAT 的增长。
+- 验证：独立解码器逐项复验——1024²、非隔行、4-bit 索引色；`PLTE` 恰为 `#AAA/#CCC/#EEE` 且实际使用 3 个索引；逐像素与参考图同色（diff = 0，故无模糊或杂色）；四象限镜像对称；chunk 序列仅 `IHDR/PLTE/IDAT/IEND`（无辅助块）。`file`、`sips` 均确认格式与尺寸。
+- 结论：在标准 PNG（DEFLATE）框架内，Zopfli 是当前编码器与图案下的最小候选，3,861 B。要进一步压缩需离开标准 DEFLATE——例如利用图案的 8 重对称做自定义滤波以喂给 LZ77 更长的匹配，或转向非 PNG 的自定义格式。
 
 ## 浏览页面
 
