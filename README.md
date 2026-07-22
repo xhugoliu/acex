@@ -92,15 +92,39 @@ assets/
   - 导出位图时必须显式指定 `1024 × 1024 px`，并按“位图验收标准”复验颜色与边缘。
 - 结论：当前保留版本为 229 B；以 `gzip -9 -n` 传输时为 182 B。未移除 `xmlns`，因为节省约 35 B 不值得牺牲独立 SVG 兼容性。
 
-### PNG / 未压缩基线
+### PNG / 未压缩基线（已替换）
 
-- 最终文件：`assets/acex.png`
+- 最终文件：无；该候选未保留。
 - 文件大小：1,049,844 B
 - 输入来源：`/Users/xhugoliu/Pictures/xhugoliu.png` 的解码索引像素与调色板。
 - 编码器与版本：Node.js 内置 `node:zlib`。
 - 压缩算法与参数：8-bit 索引色 PNG；每行滤波器为 `None`（类型 0）；IDAT 使用 zlib/DEFLATE level 0，即仅存储块、不进行 LZ77 或 Huffman 压缩。
 - 验证：生成脚本会断言输入为 1024²、非隔行的 8-bit 索引色 PNG，且调色板只包含并实际使用三种 ace 颜色；逐像素验证横向、纵向镜像对称。
-- 结论：作为后续 PNG 压缩方案的无压缩对照基线。
+- 结论：作为后续 PNG 压缩方案的无压缩对照基线；已被下列最小版本替换。
+
+### PNG / zlib 无损压缩
+
+- 最终文件：`assets/acex.png`
+- 文件大小：5,243 B（相较无压缩基线减少 99.50%）
+- 输入来源：`/Users/xhugoliu/Pictures/xhugoliu.png` 的解码索引像素与调色板。
+- 编码器与版本：Node.js 内置 `node:zlib`；运行 `node scripts/compress-png.mjs`。
+- 压缩算法与参数：
+  - 保持 8-bit 索引色、原始三色调色板与非隔行布局；
+  - 搜索 36 种标准 PNG 组合：滤波器 `None`、`Sub`、`Up`、`Average`、`Paeth`、逐行自适应，分别组合 zlib level 6/9 与默认、`FILTERED`、`RLE` 策略；
+  - 最小候选使用每行 `None` 滤波器（类型 0）、zlib/DEFLATE level 9、默认策略、`windowBits=15`、`memLevel=9`；
+  - IDAT 为 5,165 B，完整 PNG 为 5,243 B。
+- 候选结果（每种滤波器的最小 IDAT）：
+
+  | 滤波器 | 最优参数 | IDAT 大小 |
+  | --- | --- | ---: |
+  | None | level 9 / default | 5,165 B |
+  | Adaptive | level 9 / default | 6,004 B |
+  | Up | level 9 / FILTERED | 6,309 B |
+  | Sub | level 9 / default | 6,373 B |
+  | Average | level 9 / FILTERED | 6,431 B |
+  | Paeth | level 9 / default | 6,993 B |
+- 验证：压缩脚本在编码前逐像素验证三色调色板实际使用、横向与纵向镜像对称；输出由同一份解码索引像素写入，因此像素、尺寸与调色板不变。`file` 与 `sips` 均确认结果为 1024²、8-bit 索引色、非隔行 PNG。
+- 结论：`None` 出乎自适应滤波而胜，是因为图像的大面积相同索引值让 DEFLATE 直接匹配原始扫描行最有效；当前保留该最小候选。
 
 ## 浏览页面
 
