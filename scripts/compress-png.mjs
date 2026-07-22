@@ -49,6 +49,8 @@ const height = header.readUInt32BE(4);
 if (width !== 1024 || height !== 1024 || header[8] !== 8 || header[9] !== 3 || header[12] !== 0) throw new Error('参考图必须为 1024²、非隔行的 8-bit 索引色 PNG。');
 const colors = new Set(Array.from({ length: palette.length / 3 }, (_, index) => palette.subarray(index * 3, index * 3 + 3).toString('hex')));
 if (colors.size !== 3 || !['aaaaaa', 'cccccc', 'eeeeee'].every(color => colors.has(color))) throw new Error('调色板必须且只能包含 ace 三色。');
+const sourceIndexToColor = Array.from({ length: palette.length / 3 }, (_, index) => palette.subarray(index * 3, index * 3 + 3).toString('hex'));
+const aceColors = ['aaaaaa', 'cccccc', 'eeeeee'];
 
 const filtered = inflateSync(Buffer.concat(idat));
 const pixels = Buffer.alloc(width * height);
@@ -85,9 +87,9 @@ for (let y = 0; y < height; y += 1) {
 if (usedIndexes.size !== 3) throw new Error('图像必须实际使用三种 ace 颜色。');
 
 function filterRow(row, above, filter) {
-  const encoded = Buffer.alloc(width);
+  const encoded = Buffer.alloc(row.length);
   let score = 0;
-  for (let x = 0; x < width; x += 1) {
+  for (let x = 0; x < row.length; x += 1) {
     const left = x ? row[x - 1] : 0;
     const up = above[x];
     const upperLeft = x ? above[x - 1] : 0;
@@ -99,15 +101,16 @@ function filterRow(row, above, filter) {
   return { filter, encoded, score };
 }
 
-function scanlines(mode) {
-  const output = Buffer.alloc(height * (width + 1));
+function scanlines(rows, mode) {
+  const bytesPerRow = rows[0].length;
+  const output = Buffer.alloc(height * (bytesPerRow + 1));
   const histogram = [0, 0, 0, 0, 0];
-  let above = Buffer.alloc(width);
+  let above = Buffer.alloc(bytesPerRow);
   for (let y = 0; y < height; y += 1) {
-    const row = pixels.subarray(y * width, (y + 1) * width);
+    const row = rows[y];
     const options = mode === 'adaptive' ? [0, 1, 2, 3, 4].map(filter => filterRow(row, above, filter)) : [filterRow(row, above, mode)];
     const best = options.reduce((bestSoFar, option) => option.score < bestSoFar.score ? option : bestSoFar);
-    const start = y * (width + 1);
+    const start = y * (bytesPerRow + 1);
     output[start] = best.filter;
     best.encoded.copy(output, start + 1);
     histogram[best.filter] += 1;
@@ -123,18 +126,68 @@ const strategies = [
   ['rle', constants.Z_RLE],
 ];
 const results = [];
-for (const mode of modes) {
-  const data = scanlines(mode);
-  for (const level of [6, 9]) {
-    for (const [strategyName, strategy] of strategies) {
-      const compressed = deflateSync(data.output, { level, strategy, memLevel: 9, windowBits: 15 });
-      results.push({ mode, level, strategyName, compressed, histogram: data.histogram });
+function packRows(bitDepth, sampleAt) {
+  const pixelsPerByte = 8 / bitDepth;
+  return Array.from({ length: height }, (_, y) => {
+    const packed = Buffer.alloc(Math.ceil(width / pixelsPerByte));
+    for (let x = 0; x < width; x += 1) {
+      const sample = sampleAt(pixels[y * width + x]);
+      if (sample >= 2 ** bitDepth) throw new Error(`${bitDepth}-bit 编码无法表示样本：${sample}`);
+      packed[Math.floor(x / pixelsPerByte)] |= sample << (8 - bitDepth - (x % pixelsPerByte) * bitDepth);
+    }
+    return packed;
+  });
+}
+function permutations(values) {
+  if (values.length < 2) return [values];
+  return values.flatMap((value, index) => permutations([...values.slice(0, index), ...values.slice(index + 1)]).map(rest => [value, ...rest]));
+}
+function paletteBuffer(order) {
+  return Buffer.from(order.flatMap(color => [parseInt(color.slice(0, 2), 16), parseInt(color.slice(2, 4), 16), parseInt(color.slice(4, 6), 16)]));
+}
+const configurations = [];
+for (const order of permutations(aceColors)) {
+  const remap = new Map(order.map((color, index) => [color, index]));
+  for (const bitDepth of [2, 4, 8]) {
+    configurations.push({
+      family: `indexed ${bitDepth}-bit`,
+      paletteOrder: order.join('/'),
+      colorType: 3,
+      bitDepth,
+      palette: paletteBuffer(order),
+      rows: packRows(bitDepth, sourceIndex => remap.get(sourceIndexToColor[sourceIndex])),
+    });
+  }
+}
+const graySamples = new Map([['aaaaaa', 10], ['cccccc', 12], ['eeeeee', 14]]);
+configurations.push({
+  family: 'grayscale 4-bit',
+  paletteOrder: 'none',
+  colorType: 0,
+  bitDepth: 4,
+  palette: null,
+  rows: packRows(4, sourceIndex => graySamples.get(sourceIndexToColor[sourceIndex])),
+});
+for (const configuration of configurations) {
+  for (const mode of modes) {
+    const data = scanlines(configuration.rows, mode);
+    for (const level of [6, 9]) {
+      for (const [strategyName, strategy] of strategies) {
+        const compressed = deflateSync(data.output, { level, strategy, memLevel: 9, windowBits: 15 });
+        results.push({ ...configuration, mode, level, strategyName, compressed, histogram: data.histogram });
+      }
     }
   }
 }
 results.sort((left, right) => left.compressed.length - right.compressed.length);
 const best = results[0];
-const output = Buffer.concat([signature, chunk('IHDR', header), chunk('PLTE', palette), chunk('IDAT', best.compressed), chunk('IEND', Buffer.alloc(0))]);
+const outputHeader = Buffer.from(header);
+outputHeader[8] = best.bitDepth;
+outputHeader[9] = best.colorType;
+const output = Buffer.concat([signature, chunk('IHDR', outputHeader), ...(best.palette ? [chunk('PLTE', best.palette)] : []), chunk('IDAT', best.compressed), chunk('IEND', Buffer.alloc(0))]);
 writeFileSync(target, output);
-console.table(results.map(candidate => ({ filter: candidate.mode, level: candidate.level, strategy: candidate.strategyName, idatBytes: candidate.compressed.length })));
-console.log(`Best: filter=${best.mode}, level=${best.level}, strategy=${best.strategyName}, filters=${best.histogram.join('/')}, three colors and mirror symmetry verified, file=${output.length} B.`);
+console.table(['indexed 2-bit', 'indexed 4-bit', 'indexed 8-bit', 'grayscale 4-bit'].map(family => {
+  const candidate = results.find(item => item.family === family);
+  return { family, paletteOrder: candidate.paletteOrder, filter: candidate.mode, level: candidate.level, strategy: candidate.strategyName, idatBytes: candidate.compressed.length };
+}));
+console.log(`Best: ${best.family}, filter=${best.mode}, level=${best.level}, strategy=${best.strategyName}, filters=${best.histogram.join('/')}, three colors and mirror symmetry verified, file=${output.length} B.`);

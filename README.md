@@ -105,26 +105,24 @@ assets/
 ### PNG / zlib 无损压缩
 
 - 最终文件：`assets/acex.png`
-- 文件大小：5,243 B（相较无压缩基线减少 99.50%）
+- 文件大小：5,062 B（相较无压缩基线减少 99.52%）
 - 输入来源：`/Users/xhugoliu/Pictures/xhugoliu.png` 的解码索引像素与调色板。
 - 编码器与版本：Node.js 内置 `node:zlib`；运行 `node scripts/compress-png.mjs`。
 - 压缩算法与参数：
-  - 保持 8-bit 索引色、原始三色调色板与非隔行布局；
-  - 搜索 36 种标准 PNG 组合：滤波器 `None`、`Sub`、`Up`、`Average`、`Paeth`、逐行自适应，分别组合 zlib level 6/9 与默认、`FILTERED`、`RLE` 策略；
-  - 最小候选使用每行 `None` 滤波器（类型 0）、zlib/DEFLATE level 9、默认策略、`windowBits=15`、`memLevel=9`；
-  - IDAT 为 5,165 B，完整 PNG 为 5,243 B。
-- 候选结果（每种滤波器的最小 IDAT）：
+  - 搜索 PNG 允许的 2-bit、4-bit、8-bit 索引深度，以及 4-bit 灰度；三色均能被 4-bit 灰度精确表示为样本 `10`、`12`、`14`；
+  - 枚举索引 PNG 三色的 6 种调色板顺序，并联合搜索滤波器 `None`、`Sub`、`Up`、`Average`、`Paeth`、逐行自适应，zlib level 6/9 与默认、`FILTERED`、`RLE` 策略；共计 684 个候选；
+  - 最小候选使用 4-bit 索引色（每字节两个像素）、每行 `None` 滤波器（类型 0）、zlib/DEFLATE level 9、默认策略、`windowBits=15`、`memLevel=9`；
+  - IDAT 为 4,984 B，完整 PNG 为 5,062 B。
+- 候选结果（每种编码族的最小 IDAT）：
 
-  | 滤波器 | 最优参数 | IDAT 大小 |
-  | --- | --- | ---: |
-  | None | level 9 / default | 5,165 B |
-  | Adaptive | level 9 / default | 6,004 B |
-  | Up | level 9 / FILTERED | 6,309 B |
-  | Sub | level 9 / default | 6,373 B |
-  | Average | level 9 / FILTERED | 6,431 B |
-  | Paeth | level 9 / default | 6,993 B |
-- 验证：压缩脚本在编码前逐像素验证三色调色板实际使用、横向与纵向镜像对称；输出由同一份解码索引像素写入，因此像素、尺寸与调色板不变。`file` 与 `sips` 均确认结果为 1024²、8-bit 索引色、非隔行 PNG。
-- 结论：`None` 出乎自适应滤波而胜，是因为图像的大面积相同索引值让 DEFLATE 直接匹配原始扫描行最有效；当前保留该最小候选。
+  | 编码 | 调色板顺序 | 最优参数 | IDAT 大小 |
+  | --- | --- | --- | ---: |
+  | 索引 2-bit | `#EEE / #AAA / #CCC` | None / level 9 / FILTERED | 5,646 B |
+  | 索引 4-bit | `#EEE / #CCC / #AAA` | None / level 9 / default | 4,984 B |
+  | 索引 8-bit | `#EEE / #AAA / #CCC` | None / level 9 / default | 5,165 B |
+  | 灰度 4-bit | 无 | None / level 9 / default | 6,720 B |
+- 验证：压缩脚本在编码前逐像素验证三色调色板实际使用、横向与纵向镜像对称；输出由同一份解码索引像素写入，因此像素、尺寸与调色板不变。`file` 与 `sips` 均确认结果为 1024²、4-bit 索引色、非隔行 PNG。
+- 结论：`None` 仍优于自适应滤波；虽然三色在语义上只需 2-bit，2-bit 打包后的字节模式不利于 DEFLATE，反而更大。4-bit 灰度可移除 `PLTE`，但其样本值模式同样压缩不佳。4-bit 调色板是当前编码器与图案下的最小候选，因此保留该版本。
 
 ## 浏览页面
 
