@@ -43,10 +43,11 @@ assets/
 ├── acex.jpg
 ├── acex.webp
 ├── acex.avif
+├── acex.jxl
 └── …（仅在该格式存在合格候选时加入）
 ```
 
-不保留中间产物、仅参数不同的备选文件或“更大但看起来相同”的版本。格式优先级按 `SVG → PNG → JPG → WebP → …` 逐步探索；SVG 是几何源，不参与位图压缩竞赛。
+不保留中间产物、仅参数不同的备选文件或“更大但看起来相同”的版本。格式优先级按 `SVG → PNG → JPG → WebP → AVIF → JXL → …` 逐步探索；SVG 是几何源，不参与位图压缩竞赛。
 
 ## 实验记录
 
@@ -178,7 +179,7 @@ assets/
 - 编码器与版本：libwebp `cwebp` / `dwebp` 1.6.0；运行 `node scripts/compress-webp.mjs`。macOS 上可用 `brew install webp` 安装。
 - 压缩算法与参数：无损 VP8L，移除元数据（`-metadata none`）。对两种等价输入各扫描 45 组参数：lossless preset `-z 0` 至 `-z 9`，以及 `-lossless -m 0` 至 `-m 6` 与 `-q 0/25/50/75/100` 的组合，共 90 个候选。最小值为索引 PNG 输入下的 `-z 9`（等价于本次扫描中的 `-lossless -m 6 -q 100`），PGM 输入得到同样的 766 B，按搜索顺序保留前者。
 - 验证：脚本先确认输入 PNG 为 1024²、4-bit 索引色且调色板恰为三种 ace 灰阶；每个候选均由 `dwebp` 解码为 24-bit BMP，并逐像素与参考 RGB 比较。最终文件再由 macOS ImageIO（`sips`）解码并做同一比较，两个路径均为 diff = 0、仅 3 色。`webpinfo assets/acex.webp` 确认为无 alpha、无动画、单一 `VP8L` chunk（754 B payload）。
-- 结论：WebP 是目前最小的标准通用位图版本；它无需牺牲颜色或边缘，且显著小于 PNG。若继续缩小，应转入 README 中的 `.acex` 专用格式赛道，而不是有损 WebP。
+- 结论：WebP 在 VP8L 赛道中保留最小合格版本，且无需牺牲颜色或边缘。后续 JXL 实验已将标准位图记录推进到 203 B。
 
 ### AVIF / AV1 无损压缩
 
@@ -188,11 +189,21 @@ assets/
 - 编码器与版本：libavif `avifenc` / `avifdec` 1.4.2，使用 aom 3.14.1 编码、dav1d 1.5.4 解码；运行 `node scripts/compress-avif.mjs`。macOS 上可用 `brew install libavif` 安装。
 - 压缩算法与参数：AV1 无损 AVIF（`--lossless --depth 8 --range full --jobs 1`），扫描 RGB 4:4:4 与灰阶 4:0:0 两种像素表示、encoder default / CICP `1/13/0` / `1/13/1` / unspecified 四种色彩信令，以及 speed `0` 至 `10`，共 88 个候选。最小合格候选为 RGB 4:4:4、CICP `1/13/0`（BT.709 primaries、sRGB transfer、identity matrix）、speed `0`；同一信令下 speed 1–10 均更大（3,129 B 至 44,318 B）。
 - 验证：每个候选先经 `avifdec` 解为 PNG，再转换为 24-bit BMP 后逐像素比较；候选筛选同时要求 macOS ImageIO（`sips`）直接解码为 BMP 时也得到 diff = 0、仅 3 色。该双重条件会排除虽然 `avifdec` 无损、但在 ImageIO 的 YUV→RGB 舍入下偏离 1 个通道值的色彩信令组合。最终文件经两条路径均为 1024²、diff = 0、三色；`avifdec --info` 确认为 8-bit、full-range、YUV444、无 alpha、无元数据、CICP `1/13/0`。
-- 结论：AVIF 是合格的无损标准格式并优于 PNG，但不及 766 B 的 WebP VP8L；因此保留为 AVIF 赛道的最小版本，WebP 仍为标准位图冠军。
+- 结论：AVIF 是合格的无损标准格式并优于 PNG，但不及 766 B 的 WebP VP8L；因此保留为 AVIF 赛道的最小版本。后续 JXL 实验进一步将标准位图记录推进到 203 B。
+
+### JXL / JPEG XL 无损压缩
+
+- 最终文件：`assets/acex.jxl`
+- 文件大小：203 B（比 `assets/acex.png` 小 94.7%，比 `assets/acex.webp` 小 73.5%，也比 229 B 的 SVG 几何源少 26 B）。
+- 输入来源：当前最终文件 `assets/acex.png` 的索引像素；脚本在内存中复原 RGB 后另写入等价的 8-bit 单通道灰阶 PGM，两个输入均参与搜索。
+- 编码器与版本：libjxl `cjxl` / `djxl` 0.12.0；运行 `node scripts/compress-jxl.mjs`。macOS 上可用 `brew install jpeg-xl` 安装。
+- 压缩算法与参数：JPEG XL 数学无损（`--distance=0 --num_threads=1`）。枚举索引 PNG 与灰阶 PGM、原始 codestream 与 ISO 容器、`--modular=0/1`、effort `1` 至 `11`，共 88 个候选。最小合格候选为灰阶 PGM、原始 codestream、`--effort=11 --modular=0 --container=0 --allow_expert_options`，203 B；对这一输入显式传入 `--modular=1` 产生相同的 203 B 码流，脚本按搜索顺序保留前者。
+- 验证：每个候选均经 `djxl` 解为 PNG、再转 24-bit BMP 逐像素比对；候选还必须由 macOS ImageIO（`sips`）直接解码为 BMP 且同样通过。最终文件两条路径均为 `1024 × 1024`、diff = 0、仅 3 色。`sips --verify` 通过；`jxlinfo` 确认为无 alpha、无动画、8-bit Grayscale 的 JPEG XL codestream。
+- 结论：JXL 以 203 B 成为当前最小的标准位图版本，并首次低于 SVG 文件体积；它仍可被标准 JXL 解码器还原为完全相同的三色像素。
 
 ## 后续方向：`.acex` 自定义格式（设计草案，未实现）
 
-标准 PNG 已被逐项证伪到 DEFLATE 地板：**3,861 B**。已验证的杠杆包括位深 2/4/8 与 4-bit 灰度、6 种调色板顺序、5 种滤波器加逐行自适应、Zopfli `--i500` 的迭代扫描（i50–i1500）以及 Adam7 隔行（反而 6,771 B）。PNG 强制的 zlib 包装（2 字节头 + 4 字节 Adler-32）也无法再降。**要继续压缩只能离开标准格式。** 下面记录一个与项目同名的实验性方向，短期不实现，留待日后照此推进。
+标准 PNG 已被逐项证伪到 DEFLATE 地板：**3,861 B**。已验证的杠杆包括位深 2/4/8 与 4-bit 灰度、6 种调色板顺序、5 种滤波器加逐行自适应、Zopfli `--i500` 的迭代扫描（i50–i1500）以及 Adam7 隔行（反而 6,771 B）。PNG 强制的 zlib 包装（2 字节头 + 4 字节 Adler-32）也无法再降。JXL 已将标准位图记录降至 **203 B**，因此下面原先估计约 810 B 的 `.acex` 方案只保留为结构化编码草案，不再是体积领先方向。
 
 ### 想法
 
@@ -225,7 +236,7 @@ acex 图案具有完整的 **D4（8 重）对称**：横向、纵向镜像，两
 
 - 不是任何标准格式，标准图像工具无法直接打开/预览，需要自带解码器（可做成 JS 在 `index.html` 内渲染，或 CLI 输出 PNG）。
 - 失去 PNG 的通用性：它是本项目“图片格式实验”里一条**独立的实验赛道**，而非 PNG 的替代；`assets/` 仍按“每种标准格式保留最小一份”的原则保留 PNG。
-- 当前 PNG（3,861 B）已足够小，`.acex` 的 ~810 B **研究价值大于实用价值**。
+- JXL 已达到 203 B，`.acex` 的 ~810 B **研究价值大于实用价值**；若实现，必须以低于 203 B 为新目标才有体积意义。
 - 若日后实现，扇区内部还可换用比 DEFLATE 更贴合几何的编码（沿对角线的游程或算术编码），理论下界比 790 B 更低。
 
 ### 验收（实现时）
