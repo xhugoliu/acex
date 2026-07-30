@@ -42,6 +42,7 @@ assets/
 ├── acex.png
 ├── acex.jpg
 ├── acex.webp
+├── acex.avif
 └── …（仅在该格式存在合格候选时加入）
 ```
 
@@ -178,6 +179,16 @@ assets/
 - 压缩算法与参数：无损 VP8L，移除元数据（`-metadata none`）。对两种等价输入各扫描 45 组参数：lossless preset `-z 0` 至 `-z 9`，以及 `-lossless -m 0` 至 `-m 6` 与 `-q 0/25/50/75/100` 的组合，共 90 个候选。最小值为索引 PNG 输入下的 `-z 9`（等价于本次扫描中的 `-lossless -m 6 -q 100`），PGM 输入得到同样的 766 B，按搜索顺序保留前者。
 - 验证：脚本先确认输入 PNG 为 1024²、4-bit 索引色且调色板恰为三种 ace 灰阶；每个候选均由 `dwebp` 解码为 24-bit BMP，并逐像素与参考 RGB 比较。最终文件再由 macOS ImageIO（`sips`）解码并做同一比较，两个路径均为 diff = 0、仅 3 色。`webpinfo assets/acex.webp` 确认为无 alpha、无动画、单一 `VP8L` chunk（754 B payload）。
 - 结论：WebP 是目前最小的标准通用位图版本；它无需牺牲颜色或边缘，且显著小于 PNG。若继续缩小，应转入 README 中的 `.acex` 专用格式赛道，而不是有损 WebP。
+
+### AVIF / AV1 无损压缩
+
+- 最终文件：`assets/acex.avif`
+- 文件大小：2,553 B（比 `assets/acex.png` 小 33.9%，但约为 `assets/acex.webp` 的 3.3 倍）。
+- 输入来源：当前最终文件 `assets/acex.png` 的索引像素；并同时测试了由同一像素生成的 8-bit 灰阶 PNG。
+- 编码器与版本：libavif `avifenc` / `avifdec` 1.4.2，使用 aom 3.14.1 编码、dav1d 1.5.4 解码；运行 `node scripts/compress-avif.mjs`。macOS 上可用 `brew install libavif` 安装。
+- 压缩算法与参数：AV1 无损 AVIF（`--lossless --depth 8 --range full --jobs 1`），扫描 RGB 4:4:4 与灰阶 4:0:0 两种像素表示、encoder default / CICP `1/13/0` / `1/13/1` / unspecified 四种色彩信令，以及 speed `0` 至 `10`，共 88 个候选。最小合格候选为 RGB 4:4:4、CICP `1/13/0`（BT.709 primaries、sRGB transfer、identity matrix）、speed `0`；同一信令下 speed 1–10 均更大（3,129 B 至 44,318 B）。
+- 验证：每个候选先经 `avifdec` 解为 PNG，再转换为 24-bit BMP 后逐像素比较；候选筛选同时要求 macOS ImageIO（`sips`）直接解码为 BMP 时也得到 diff = 0、仅 3 色。该双重条件会排除虽然 `avifdec` 无损、但在 ImageIO 的 YUV→RGB 舍入下偏离 1 个通道值的色彩信令组合。最终文件经两条路径均为 1024²、diff = 0、三色；`avifdec --info` 确认为 8-bit、full-range、YUV444、无 alpha、无元数据、CICP `1/13/0`。
+- 结论：AVIF 是合格的无损标准格式并优于 PNG，但不及 766 B 的 WebP VP8L；因此保留为 AVIF 赛道的最小版本，WebP 仍为标准位图冠军。
 
 ## 后续方向：`.acex` 自定义格式（设计草案，未实现）
 
