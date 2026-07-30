@@ -40,7 +40,8 @@
 assets/
 ├── acex.svg
 ├── acex.png
-└── …（仅在该格式存在合格候选时加入，如 acex.jpg、acex.webp）
+├── acex.jpg
+└── …（仅在该格式存在合格候选时加入，如 acex.webp）
 ```
 
 不保留中间产物、仅参数不同的备选文件或“更大但看起来相同”的版本。格式优先级按 `SVG → PNG → JPG → WebP → …` 逐步探索；SVG 是几何源，不参与位图压缩竞赛。
@@ -149,13 +150,23 @@ assets/
 
 ### JPG / quality 1–100 全扫描（未保留）
 
-- 最终文件：无；`assets/acex.jpg` 故意不存在。
+- 最终文件：此有损分支无合格候选；后续 SOF3 无损分支的结论见下一条。
 - 文件大小：无合格候选。最接近的候选为 58,235 B（quality 100），但不符合验收标准，不能作为最终文件保留。
 - 输入来源：当前最终文件 `assets/acex.png`；不再依赖项目外的个人参考图片。
 - 编码器与版本：macOS ImageIO 的 `sips-316`（macOS 26.5.2 / 25F84）。
 - 压缩算法与参数：运行 `node scripts/test-jpeg.mjs`；对 quality `1` 至 `100` 的每个整数执行 `sips -s format jpeg -s formatOptions <quality>`。脚本将每个 JPEG 解码为 24-bit BMP，并对照解析后的索引色 PNG 逐像素比较；临时文件仅写入系统临时目录并在结束时清除。可用 `ACEX_JPEG_QUALITIES=90,95,100` 缩小为指定质量的快速复验。
 - 验证：脚本先确认参考 PNG 为 1024²、非隔行索引色，调色板恰为三种 ace 灰阶、实际使用三色且横纵镜像对称；随后确认 JPEG 是 1024²、8-bit、三分量图像。quality `1`–`100` 无一通过逐像素比对。最接近的 quality `100` 仍有 4,812 / 1,048,576 个像素不同，最大单通道误差为 1，解码后出现 9 种灰阶而非规定的 3 种。
-- 结论：本轮标准 JPG 实验被严格验收标准否决。quality 100 即使只产生 ±1 的灰阶偏差，仍违反“三色、无杂色”的边界，且文件还比 PNG 大约 15 倍；因此不为凑齐格式而保留不合格的 `.jpg`。这不是对所有 JPEG 编码器的数学性断言；若以后更换编码器，仍须运行同一逐像素验证后才可保留候选。
+- 结论：本轮 DCT 有损 JPG 实验被严格验收标准否决。quality 100 即使只产生 ±1 的灰阶偏差，仍违反“三色、无杂色”的边界，且文件还比 PNG 大约 15 倍；因此不保留这个分支的候选。这不是对所有 JPEG 编码器的数学性断言；后续无损分支正是该保留条件下的可行解。
+
+### JPG / Lossless sequential（SOF3）
+
+- 最终文件：`assets/acex.jpg`
+- 文件大小：133,655 B（约为 `assets/acex.png` 的 34.6 倍）。
+- 输入来源：当前最终文件 `assets/acex.png` 的灰阶索引像素；不依赖项目外的参考图。
+- 编码器与版本：项目内 Node.js 脚本；运行 `node scripts/create-lossless-jpeg.mjs`。
+- 压缩算法与参数：JPEG-1 Lossless sequential（SOF3），8-bit 单灰阶分量、point transform = 0；扫描 predictor 1–7，使用仅包含实际差值类别的 canonical Huffman 表，类别 0 取得 1-bit 码。候选大小依次为 predictor 1: 133,655 B、2: 133,655 B、3: 133,662 B、4: 136,172 B、5: 136,179 B、6: 136,179 B、7: 134,743 B；并列最小值固定选择 predictor 1。
+- 验证：生成脚本会重新解析 SOF3 熵流、按 predictor 还原像素，并与输入 PNG 的灰阶样本逐字节比较。随后运行 `ACEX_JPEG_INPUT=assets/acex.jpg node scripts/test-jpeg.mjs`，通过 macOS ImageIO（`sips`）解码为 24-bit BMP 后逐像素复验：1024²、diff = 0、仅 3 种颜色。`sips --verify` 通过并报告为 1024²、单分量 JPEG；脚本解析 SOF3 frame 后确认其精度为 8-bit。
+- 结论：这是第一个满足全部位图验收标准的 JPG，因此按文件保留原则取代“无 JPG”的临时状态。它并不比 PNG 小，研究意义在于证明 JPEG-1 的无损预测模式可精确承载 acex；SOF3 不属于常见的 DCT baseline JPEG，使用方须确认解码器支持该模式。
 
 ## 后续方向：`.acex` 自定义格式（设计草案，未实现）
 

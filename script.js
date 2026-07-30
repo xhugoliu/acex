@@ -1,7 +1,7 @@
 const formats = {
   svg: { label: 'SVG', description: 'A list of instructions, not pixels.', note: 'Edges remain mathematically sharp at every size.' },
   png: { label: 'PNG', description: 'A compact indexed palette: three colors and no compromise.', note: 'Its palette makes this unusually small for a lossless raster.' },
-  jpg: { label: 'JPG', description: 'A photograph codec asked to preserve a geometric drawing.', note: 'Quality 1–100 all introduce extra greys, so no JPG survives the three-colour rule.' }
+  jpg: { label: 'JPG', description: 'A lossless, predictive branch of the JPEG standard.', note: 'SOF3 preserves every pixel, but it is 34.6× larger than PNG and needs a decoder that supports lossless JPEG.' }
 };
 
 document.querySelectorAll('.format-card').forEach(card => {
