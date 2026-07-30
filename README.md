@@ -41,7 +41,8 @@ assets/
 ├── acex.svg
 ├── acex.png
 ├── acex.jpg
-└── …（仅在该格式存在合格候选时加入，如 acex.webp）
+├── acex.webp
+└── …（仅在该格式存在合格候选时加入）
 ```
 
 不保留中间产物、仅参数不同的备选文件或“更大但看起来相同”的版本。格式优先级按 `SVG → PNG → JPG → WebP → …` 逐步探索；SVG 是几何源，不参与位图压缩竞赛。
@@ -167,6 +168,16 @@ assets/
 - 压缩算法与参数：JPEG-1 Lossless sequential（SOF3），8-bit 单灰阶分量、point transform = 0；扫描 predictor 1–7，使用仅包含实际差值类别的 canonical Huffman 表，类别 0 取得 1-bit 码。候选大小依次为 predictor 1: 133,655 B、2: 133,655 B、3: 133,662 B、4: 136,172 B、5: 136,179 B、6: 136,179 B、7: 134,743 B；并列最小值固定选择 predictor 1。
 - 验证：生成脚本会重新解析 SOF3 熵流、按 predictor 还原像素，并与输入 PNG 的灰阶样本逐字节比较。随后运行 `ACEX_JPEG_INPUT=assets/acex.jpg node scripts/test-jpeg.mjs`，通过 macOS ImageIO（`sips`）解码为 24-bit BMP 后逐像素复验：1024²、diff = 0、仅 3 种颜色。`sips --verify` 通过并报告为 1024²、单分量 JPEG；脚本解析 SOF3 frame 后确认其精度为 8-bit。
 - 结论：这是第一个满足全部位图验收标准的 JPG，因此按文件保留原则取代“无 JPG”的临时状态。它并不比 PNG 小，研究意义在于证明 JPEG-1 的无损预测模式可精确承载 acex；SOF3 不属于常见的 DCT baseline JPEG，使用方须确认解码器支持该模式。
+
+### WebP / VP8L 无损压缩
+
+- 最终文件：`assets/acex.webp`
+- 文件大小：766 B（比 `assets/acex.png` 小 80.2%，约为其 1/5）。
+- 输入来源：当前最终文件 `assets/acex.png` 的索引像素；并同时测试由同一像素生成的单通道 PGM 输入。
+- 编码器与版本：libwebp `cwebp` / `dwebp` 1.6.0；运行 `node scripts/compress-webp.mjs`。macOS 上可用 `brew install webp` 安装。
+- 压缩算法与参数：无损 VP8L，移除元数据（`-metadata none`）。对两种等价输入各扫描 45 组参数：lossless preset `-z 0` 至 `-z 9`，以及 `-lossless -m 0` 至 `-m 6` 与 `-q 0/25/50/75/100` 的组合，共 90 个候选。最小值为索引 PNG 输入下的 `-z 9`（等价于本次扫描中的 `-lossless -m 6 -q 100`），PGM 输入得到同样的 766 B，按搜索顺序保留前者。
+- 验证：脚本先确认输入 PNG 为 1024²、4-bit 索引色且调色板恰为三种 ace 灰阶；每个候选均由 `dwebp` 解码为 24-bit BMP，并逐像素与参考 RGB 比较。最终文件再由 macOS ImageIO（`sips`）解码并做同一比较，两个路径均为 diff = 0、仅 3 色。`webpinfo assets/acex.webp` 确认为无 alpha、无动画、单一 `VP8L` chunk（754 B payload）。
+- 结论：WebP 是目前最小的标准通用位图版本；它无需牺牲颜色或边缘，且显著小于 PNG。若继续缩小，应转入 README 中的 `.acex` 专用格式赛道，而不是有损 WebP。
 
 ## 后续方向：`.acex` 自定义格式（设计草案，未实现）
 
