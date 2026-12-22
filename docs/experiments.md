@@ -1,0 +1,177 @@
+# acex 实验日志
+
+本文件归档 [README.md](../README.md) 中各图像格式的完整压缩实验记录、编码器参数扫描结果与复验细节。
+
+## 记录规范与模板
+
+每新增或替换 `assets/` 下的最终文件，都在本文件追加一条记录，完整保留以下信息（不因排版省略关键参数或复验细节）：
+
+- 文件格式、编码器及其版本；
+- 输入来源与尺寸（禁止写入含个人用户名的本机绝对路径）；
+- 所用压缩算法、颜色模式、量化/调色板策略及全部关键参数；
+- 文件大小，以及是否替换该格式已有的最小版本；
+- 对位图验收标准（`1024 × 1024`、仅 `#AAAAAA`/`#CCCCCC`/`#EEEEEE` 三种不透明灰阶、无抗锯齿/杂色、四象限对称、`diff = 0`）的验证结果。
+
+```md
+### 格式 / 实验名称
+
+- 最终文件：
+- 文件大小：
+- 输入来源：
+- 编码器与版本：
+- 压缩算法与参数：
+- 验证：
+- 结论：
+```
+
+---
+
+## 实验记录
+
+### 1. SVG / 首个最小化版本
+
+- 最终文件：`assets/acex.svg`
+- 文件大小：229 B（未压缩 SVG 文本，无末尾换行）
+- 输入来源：项目定义的五方块 X；不以位图为中间输入。
+- 编码器与版本：无。手写 SVG，未使用 SVG 优化器。
+- 压缩算法与参数：
+  - 移除缩进、换行以外的格式空白，并使用 SVG 路径相邻数值可省略分隔符的语法；
+  - 颜色使用等价短写：`#EEEEEE → #eee`、`#CCCCCC → #ccc`、`#AAAAAA → #aaa`；
+  - 背景和中心方块均用路径表达；四个浅灰方块由两个重叠的 `1 × 3`、`3 × 1` 矩形子路径表达；
+  - 使用无固有尺寸的 `viewBox="-2 -2 4 4"`，每个方块为 `1 × 1`，围绕原点使用 `rotate(45)`；
+  - 保留 `xmlns`，以确保文件作为独立 SVG 时具有正确的 XML 命名空间。
+- 验证：
+  - `xmllint --noout assets/acex.svg` 通过；
+  - 背景、四个外侧方块和中心方块的相对比例分别为 `4 × 4`、`1 × 1`、`1 × 1`；
+  - 图案以 `(0, 0)` 为中心旋转 45°，满足四象限对称；
+  - 导出位图时必须显式指定 `1024 × 1024 px`，并按“位图验收标准”复验颜色与边缘。
+- 结论：当前保留版本为 229 B；以 `gzip -9 -n` 传输时为 182 B。未移除 `xmlns`，因为节省约 35 B 不值得牺牲独立 SVG 兼容性。
+
+### 2. PNG / 未压缩基线（已替换）
+
+- 最终文件：无；该候选未保留。
+- 文件大小：1,049,844 B
+- 输入来源：原始参考图 `xhugoliu.png` 的解码索引像素与调色板。
+- 编码器与版本：Node.js 内置 `node:zlib`。
+- 压缩算法与参数：8-bit 索引色 PNG；每行滤波器为 `None`（类型 0）；IDAT 使用 zlib/DEFLATE level 0，即仅存储块、不进行 LZ77 或 Huffman 压缩。
+- 验证：生成脚本会断言输入为 1024²、非隔行的 8-bit 索引色 PNG，且调色板只包含并实际使用三种 ace 颜色；逐像素验证横向、纵向镜像对称。
+- 结论：作为后续 PNG 压缩方案的无压缩对照基线；已被下列最小版本替换。
+
+### 3. PNG / zlib 无损压缩（已替换）
+
+- 最终文件：`assets/acex.png`
+- 文件大小：5,062 B（相较无压缩基线减少 99.52%）
+- 输入来源：原始参考图 `xhugoliu.png` 的解码索引像素与调色板。
+- 编码器与版本：Node.js 内置 `node:zlib`；运行 `node scripts/compress-png.mjs`。
+- 压缩算法与参数：
+  - 搜索 PNG 允许的 2-bit、4-bit、8-bit 索引深度，以及 4-bit 灰度；三色均能被 4-bit 灰度精确表示为样本 `10`、`12`、`14`；
+  - 枚举索引 PNG 三色的 6 种调色板顺序，并联合搜索滤波器 `None`、`Sub`、`Up`、`Average`、`Paeth`、逐行自适应，zlib level 6/9 与默认、`FILTERED`、`RLE` 策略；共计 684 个候选；
+  - 最小候选使用 4-bit 索引色（每字节两个像素）、每行 `None` 滤波器（类型 0）、zlib/DEFLATE level 9、默认策略、`windowBits=15`、`memLevel=9`；
+  - IDAT 为 4,984 B，完整 PNG 为 5,062 B。
+- 候选结果（每种编码族的最小 IDAT）：
+
+  | 编码 | 调色板顺序 | 最优参数 | IDAT 大小 |
+  | --- | --- | --- | ---: |
+  | 索引 2-bit | `#EEE / #AAA / #CCC` | None / level 9 / FILTERED | 5,646 B |
+  | 索引 4-bit | `#EEE / #CCC / #AAA` | None / level 9 / default | 4,984 B |
+  | 索引 8-bit | `#EEE / #AAA / #CCC` | None / level 9 / default | 5,165 B |
+  | 灰度 4-bit | 无 | None / level 9 / default | 6,720 B |
+
+- 验证：压缩脚本在编码前逐像素验证三色调色板实际使用、横向与纵向镜像对称；输出由同一份解码索引像素写入，因此像素、尺寸与调色板不变。`file` 与 `sips` 均确认结果为 1024²、4-bit 索引色、非隔行 PNG。
+- 结论：`None` 仍优于自适应滤波；虽然三色在语义上只需 2-bit，2-bit 打包后的字节模式不利于 DEFLATE，反而更大。4-bit 灰度可移除 `PLTE`，但其样本值模式同样压缩不佳。4-bit 调色板是当前编码器与图案下的最小候选，该版本 IDAT 为 4,984 B，已被下列 Zopfli 版本替换。
+
+### 4. PNG / Zopfli 无损压缩
+
+- 最终文件：`assets/acex.png`
+- 文件大小：3,861 B（相较 zlib 版本 5,062 B 减少 23.7%，相较无压缩基线减少 99.63%；IDAT 3,783 B）
+- 输入来源：原始参考图 `xhugoliu.png` 的解码索引像素与调色板。
+- 编码器与版本：Zopfli（`google/zopfli`，源码 `cc -O3` 编译），`node:zlib` 1.3.1 用于粗筛；运行 `node scripts/compress-png.mjs`。Zopfli 构建方式：`git clone --depth 1 https://github.com/google/zopfli && make zopfli`，置于 `$PATH` 或 `~/.local/bin/`（也可用 `ZOPFLI` 环境变量指定路径）；脚本找不到时自动回退到 `node:zlib` level 9。
+- 压缩算法与参数：
+  - 先用 `node:zlib` level 9 对 2/4/8-bit 索引（各 6 种调色板顺序）与 4-bit 灰度候选快速排序，取前 6；
+  - 对这 6 个候选用 Zopfli `--zlib --i15` 精筛，再对最优者 `--i500` 定稿（`--i1000` 反而为 3,787 B，500 是该输入的峰值迭代）；
+  - 最优为 4-bit 索引、调色板顺序 `#EEE / #CCC / #AAA`、逐行 `None` 滤波；IDAT = 3,783 B。
+- 候选结果（每种编码族的最小 IDAT）：
+
+  | 编码 | 调色板顺序 | 最优参数 | IDAT 大小 |
+  | --- | --- | --- | ---: |
+  | 索引 4-bit | `#EEE / #CCC / #AAA` | None / zopfli `--i500` | 3,783 B |
+  | 索引 8-bit | `#EEE / #CCC / #AAA` | None / zopfli `--i500` | 4,130 B |
+  | 索引 2-bit | `#EEE / #AAA / #CCC` | None / zopfli `--i15` | 4,266 B |
+  | 灰度 4-bit | 无 | None / zopfli `--i100` | 5,265 B |
+
+- 关键发现：
+  - **zlib 与参考图之间约 22% 的差距来自 DEFLATE 编码器本身**：把参考图完全相同的 8-bit / `None` 滤波字节喂给 `node:zlib`（`level × memLevel × windowBits × strategy` 全扫），地板为 5,114 B；同一份字节 Zopfli 压到 4,130 B，与参考图的 4,156 B 基本吻合——说明参考图正是用类似 Zopfli 的最优 DEFLATE 编码器压成。zlib 1.3.1 的贪心匹配 + 次优 Huffman 在这种长游程、高度结构化的数据上系统性吃亏，无论怎么调参都追不上。
+  - `None` 滤波在所有深度下都完胜其余四种滤波器与逐行自适应（次优单滤波器已从 ~5,600 B 起）；索引字节值集中（4-bit 下为 `0x00`–`0x22`）使未滤波流对 DEFLATE 最友好，因此逐行重新滤波反而有害。
+  - 4-bit 优于 8-bit（字节量减半且仍利于 DEFLATE）；2-bit 字节模式不利；灰度 4-bit 字节值（`0xAA`–`0xEE`）分散，去掉 `PLTE` 省下的 21 B 远不抵 IDAT 的增长。
+- 验证：独立解码器逐项复验——1024²、非隔行、4-bit 索引色；`PLTE` 恰为 `#AAA/#CCC/#EEE` 且实际使用 3 个索引；逐像素与参考图同色（`diff = 0`，无模糊或杂色）；四象限镜像对称；chunk 序列仅 `IHDR/PLTE/IDAT/IEND`（无辅助块）。`file`、`sips` 均确认格式与尺寸。
+- 结论：在标准 PNG（DEFLATE）框架内，Zopfli 是当前编码器与图案下的最小候选，3,861 B。要进一步压缩需离开标准 DEFLATE——例如利用图案的 8 重对称做自定义滤波，或转向非 PNG 格式。
+
+### 5. JPG / quality 1–100 全扫描（未保留）
+
+- 最终文件：此有损分支无合格候选；后续 SOF3 无损分支的结论见下一条。
+- 文件大小：无合格候选。最接近的候选为 58,235 B（quality 100），但不符合验收标准，不能作为最终文件保留。
+- 输入来源：当前最终文件 `assets/acex.png`；不再依赖项目外的参考图片。
+- 编码器与版本：macOS ImageIO 的 `sips-316`（macOS 26.5.2 / 25F84）。
+- 压缩算法与参数：运行 `node scripts/test-jpeg.mjs`；对 quality `1` 至 `100` 的每个整数执行 `sips -s format jpeg -s formatOptions <quality>`。脚本将每个 JPEG 解码为 24-bit BMP，并对照解析后的索引色 PNG 逐像素比较；临时文件仅写入系统临时目录并在结束时清除。可用 `ACEX_JPEG_QUALITIES=90,95,100` 缩小为指定质量的快速复验。
+- 验证：脚本先确认参考 PNG 为 1024²、非隔行索引色，调色板恰为三种 ace 灰阶、实际使用三色且横纵镜像对称；随后确认 JPEG 是 1024²、8-bit、三分量图像。quality `1`–`100` 无一通过逐像素比对。最接近的 quality `100` 仍有 4,812 / 1,048,576 个像素不同，最大单通道误差为 1，解码后出现 9 种灰阶而非规定的 3 种。
+- 结论：本轮 DCT 有损 JPG 实验被严格验收标准否决。quality 100 即使只产生 ±1 的灰阶偏差，仍违反“三色、无杂色”的边界，且文件还比 PNG 大约 15 倍；因此不保留这个分支的候选。这不是对所有 JPEG 编码器的数学性断言；后续无损分支正是该保留条件下的可行解。
+
+### 6. JPG / Lossless sequential（SOF3）
+
+- 最终文件：`assets/acex.jpg`
+- 文件大小：133,655 B（约为 `assets/acex.png` 的 34.6 倍）。
+- 输入来源：当前最终文件 `assets/acex.png` 的灰阶索引像素；不依赖项目外的参考图。
+- 编码器与版本：项目内 Node.js 脚本；运行 `node scripts/create-lossless-jpeg.mjs`。
+- 压缩算法与参数：JPEG-1 Lossless sequential（SOF3），8-bit 单灰阶分量、point transform = 0；扫描 predictor 1–7，使用仅包含实际差值类别的 canonical Huffman 表，类别 0 取得 1-bit 码。候选大小依次为 predictor 1: 133,655 B、2: 133,655 B、3: 133,662 B、4: 136,172 B、5: 136,179 B、6: 136,179 B、7: 134,743 B；并列最小值固定选择 predictor 1。
+- 验证：生成脚本会重新解析 SOF3 熵流、按 predictor 还原像素，并与输入 PNG 的灰阶样本逐字节比较。随后运行 `ACEX_JPEG_INPUT=assets/acex.jpg node scripts/test-jpeg.mjs`，通过 macOS ImageIO（`sips`）解码为 24-bit BMP 后逐像素复验：1024²、`diff = 0`、仅 3 种颜色。`sips --verify` 通过并报告为 1024²、单分量 JPEG；脚本解析 SOF3 frame 后确认其精度为 8-bit。
+- 结论：这是第一个满足全部位图验收标准的 JPG，因此按文件保留原则取代“无 JPG”的临时状态。它并不比 PNG 小，研究意义在于证明 JPEG-1 的无损预测模式可精确承载 acex；SOF3 不属于常见的 DCT baseline JPEG，使用方须确认解码器支持该模式。
+
+### 7. WebP / VP8L 无损压缩
+
+- 最终文件：`assets/acex.webp`
+- 文件大小：766 B（比 `assets/acex.png` 小 80.2%，约为其 1/5）。
+- 输入来源：当前最终文件 `assets/acex.png` 的索引像素；并同时测试由同一像素生成的单通道 PGM 输入。
+- 编码器与版本：libwebp `cwebp` / `dwebp` 1.6.0；运行 `node scripts/compress-webp.mjs`。macOS 上可用 `brew install webp` 安装。
+- 压缩算法与参数：无损 VP8L，移除元数据（`-metadata none`）。对两种等价输入各扫描 45 组参数：lossless preset `-z 0` 至 `-z 9`，以及 `-lossless -m 0` 至 `-m 6` 与 `-q 0/25/50/75/100` 的组合，共 90 个候选。最小值为索引 PNG 输入下的 `-z 9`（等价于本次扫描中的 `-lossless -m 6 -q 100`），PGM 输入得到同样的 766 B，按搜索顺序保留前者。
+- 验证：脚本先确认输入 PNG 为 1024²、4-bit 索引色且调色板恰为三种 ace 灰阶；每个候选均由 `dwebp` 解码为 24-bit BMP，并逐像素与参考 RGB 比较。最终文件再由 macOS ImageIO（`sips`）解码并做同一比较，两个路径均为 `diff = 0`、仅 3 色。`webpinfo assets/acex.webp` 确认为无 alpha、无动画、单一 `VP8L` chunk（754 B payload）。
+- 结论：WebP 在 VP8L 赛道中保留最小合格版本，且无需牺牲颜色或边缘。后续 JXL 实验已将标准位图记录推进到 203 B。
+
+### 8. AVIF / AV1 无损压缩
+
+- 最终文件：`assets/acex.avif`
+- 文件大小：2,553 B（比 `assets/acex.png` 小 33.9%，但约为 `assets/acex.webp` 的 3.3 倍）。
+- 输入来源：当前最终文件 `assets/acex.png` 的索引像素；并同时测试了由同一像素生成的 8-bit 灰阶 PNG。
+- 编码器与版本：libavif `avifenc` / `avifdec` 1.4.2，使用 aom 3.14.1 编码、dav1d 1.5.4 解码；运行 `node scripts/compress-avif.mjs`。macOS 上可用 `brew install libavif` 安装。
+- 压缩算法与参数：AV1 无损 AVIF（`--lossless --depth 8 --range full --jobs 1`），扫描 RGB 4:4:4 与灰阶 4:0:0 两种像素表示、encoder default / CICP `1/13/0` / `1/13/1` / unspecified 四种色彩信令，以及 speed `0` 至 `10`，共 88 个候选。最小合格候选为 RGB 4:4:4、CICP `1/13/0`（BT.709 primaries、sRGB transfer、identity matrix）、speed `0`；同一信令下 speed 1–10 均更大（3,129 B 至 44,318 B）。
+- 验证：每个候选先经 `avifdec` 解为 PNG，再转换为 24-bit BMP 后逐像素比较；候选筛选同时要求 macOS ImageIO（`sips`）直接解码为 BMP 时也得到 `diff = 0`、仅 3 色。该双重条件会排除虽然 `avifdec` 无损、但在 ImageIO 的 YUV→RGB 舍入下偏离 1 个通道值的色彩信令组合。最终文件经两条路径均为 1024²、`diff = 0`、三色；`avifdec --info` 确认为 8-bit、full-range、YUV444、无 alpha、无元数据、CICP `1/13/0`。
+- 结论：AVIF 是合格的无损标准格式并优于 PNG，但不及 766 B 的 WebP VP8L；因此保留为 AVIF 赛道的最小版本。后续 JXL 实验进一步将标准位图记录推进到 203 B。
+
+### 9. JXL / JPEG XL 无损压缩
+
+- 最终文件：`assets/acex.jxl`
+- 文件大小：203 B（比 `assets/acex.png` 小 94.7%，比 `assets/acex.webp` 小 73.5%，也比 229 B 的 SVG 几何源少 26 B）。
+- 输入来源：当前最终文件 `assets/acex.png` 的索引像素；脚本在内存中复原 RGB 后另写入等价的 8-bit 单通道灰阶 PGM，两个输入均参与搜索。
+- 编码器与版本：libjxl `cjxl` / `djxl` 0.12.0；运行 `node scripts/compress-jxl.mjs`。macOS 上可用 `brew install jpeg-xl` 安装。
+- 压缩算法与参数：JPEG XL 数学无损（`--distance=0 --num_threads=1`）。枚举索引 PNG 与灰阶 PGM、原始 codestream 与 ISO 容器、`--modular=0/1`、effort `1` 至 `11`，共 88 个候选。最小合格候选为灰阶 PGM、原始 codestream、`--effort=11 --modular=0 --container=0 --allow_expert_options`，203 B；对这一输入显式传入 `--modular=1` 产生相同的 203 B 码流，脚本按搜索顺序保留前者。
+- 验证：每个候选均经 `djxl` 解为 PNG、再转 24-bit BMP 逐像素比对；候选还必须由 macOS ImageIO（`sips`）直接解码为 BMP 且同样通过。最终文件两条路径均为 `1024 × 1024`、`diff = 0`、仅 3 色。`sips --verify` 通过；`jxlinfo` 确认为无 alpha、无动画、8-bit Grayscale 的 JPEG XL codestream。
+- 结论：JXL 以 203 B 成为当前最小的标准位图版本，并首次低于 SVG 文件体积；它仍可被标准 JXL 解码器还原为完全相同的三色像素。
+
+### 10. ACEX / 参数化无损 v1（自定义格式）
+
+- 最终文件：`assets/acex.acex`
+- 文件大小：12 B（比 203 B 的 JXL 少 94.1%，比 3,861 B 的 PNG 少 99.7%）。
+- 输入来源：当前最终文件 `assets/acex.png`；只在输入精确匹配 v1 的“五个等大方块、45°、三档灰阶”构造时才输出文件。
+- 编码器与版本：项目内 Node.js 编码器 / 解码器；运行 `node scripts/create-acex.mjs`、`node scripts/test-acex.mjs`。解码为普通 PNG：`node scripts/decode-acex.mjs assets/acex.acex /tmp/acex.png`。
+- 文件布局：
+
+  | 字节 | 内容 |
+  | --- | --- |
+  | `0–3` | magic：ASCII `ACEX` |
+  | `4` | 版本：`1` |
+  | `5–6` | 画布边长：16-bit big-endian `1024` |
+  | `7–8` | 方块边长：16-bit big-endian `256`（v1 强制画布为其四倍） |
+  | `9–11` | 深、中、浅三档不透明灰阶：`AA / CC / EE` |
+
+- 压缩算法与参数：不存储像素。解码器在变换坐标 `u = x + y`、`v = x − y` 中构造中心方块和四个外侧方块；半径为 `round(tile × √2 / 2)`，本图为 `181`，其余像素填充浅灰背景。该整数规则逐像素复现现有 PNG 的无抗锯齿边界。
+- 验证：编码前解析 4-bit 索引 PNG，要求实际使用三种灰阶；编码阶段从 12 B 重新渲染 RGB 并对参考图逐像素比较。`node scripts/test-acex.mjs` 还会运行 CLI 解码器生成 PNG，再交由 macOS ImageIO 解码为 BMP 复验；两条路径均为 `1024 × 1024`、`diff = 0`、仅 3 色。
+- 结论：ACEX v1 是针对本项目图案的可参数化、严格无损专用格式，首次将文件降至 12 B。它不是通用或标准图像格式，必须由项目附带的解码器读取，因而不替代 JXL、PNG 等标准格式。
