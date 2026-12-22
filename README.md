@@ -2,7 +2,7 @@
 
 # acex
 
-**简体中文** · [English](#en)
+<p align="center"><a href="#en">English</a></p>
 
 一个 just for fun 的图片格式与压缩算法实验项目。
 
@@ -244,7 +244,7 @@ assets/
 
 # acex
 
-[简体中文](#zh) · **English**
+<p align="center"><a href="#zh">简体中文</a></p>
 
 A just-for-fun experiment in image formats and compression algorithms.
 
